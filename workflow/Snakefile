@@ -1,0 +1,83 @@
+import os
+
+localrules: all
+configfile: "config.yml"
+
+def get_phenotypes():
+    phenotypes = {}
+    with open(config['populations_file']) as f:
+        for line in f:
+            line = line.strip().split()
+            phenotypes[line[0]] = float(line[1])
+    
+    return phenotypes
+
+def get_chromosomes():
+    chromosomes = []
+    with open(config["chromosome_file"], 'r') as f:
+        for line in f:
+            line = line.strip()
+            chromosomes.append(line)
+
+    return chromosomes
+
+rule all:
+    input:
+        expand("results/gemma/{chromosome}.assoc.txt", chromosome=get_chromosomes())
+
+rule phenotype_file:
+    input:
+        config["populations_file"]
+    output:
+        "results/phenotype.fam"
+    run:
+        phenotypes = get_phenotypes()
+        with open("results/phenotype.fam", 'w') as f:
+            for sample in phenotypes:
+                f.write(f"{sample}\t{sample}\t{phenotypes[sample]}\n")
+
+rule wg_plink:
+    input:
+        "{config['plink_prefix']}.bed" if config["plink_prefix"] else config["vcf_file"],
+        "results/phenotype.fam"
+    output:
+        "results/plink/wg.bed",
+        "results/plink/wg.bim",
+        "results/plink/wg.fam"
+    run:
+        if config["plink_prefix"]:
+            shell("plink --bfile {config['plink_prefix']} --pheno {input[1]} --make-bed --allow-extra-chr --out results/plink/wg")
+        else:
+            shell("plink --vcf {config['vcf_file']} --pheno {input[1]} --make-bed --allow-extra-chr --out results/plink/wg")
+
+rule chromosome_plink:
+    input:
+        "results/plink/wg.bed",
+        "results/plink/wg.bim",
+        "results/plink/wg.fam"
+    output:
+        "results/plink/{chromosome}.bed",
+        "results/plink/{chromosome}.bim",
+        "results/plink/{chromosome}.fam"
+    run:
+        shell("plink --bfile results/plink/wg --make-bed --allow-extra-chr --out results/plink/{wildcards.chromosome} --chr {wildcards.chromosome}")
+
+rule relatedness_gemma:
+    input:
+        "results/plink/wg.bed",
+        "results/plink/wg.bim",
+        "results/plink/wg.fam"
+    output:
+        "results/gemma/relatedness.cXX.txt"
+    run:
+        shell("gemma -bfile results/plink/wg -gk 1 -o results/gemma/relatedness")
+
+rule chromosome_gemma:
+    input:
+        "results/plink/{chromosome}.bed",
+        "results/plink/{chromosome}.bim",
+        "results/plink/{chromosome}.fam"
+    output:
+        "results/gemma/{chromosome}.assoc.txt"
+    run:
+        shell("gemma -bfile results/plink/{wildcards.chromosome} -k results/gemma/relatedness.cXX.txt -lmm 4 -n 1 -o results/gemma/{wildcards.chromosome}")

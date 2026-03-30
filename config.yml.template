@@ -1,0 +1,4 @@
+plink_prefix: ""
+vcf_file: ""
+phenotype_file: "resources/populations.txt"
+chromosome_file: "resources/chromosomes.txt"
